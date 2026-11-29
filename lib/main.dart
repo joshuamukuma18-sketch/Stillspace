@@ -1231,23 +1231,21 @@ class DailyReflectionScreen extends StatefulWidget {
       _DailyReflectionScreenState();
 }
 
-class _DailyReflectionScreenState
-    extends State<DailyReflectionScreen> {
-
-  int currentQuestion = 0;
-
-  final TextEditingController answerController =
-      TextEditingController();
+class _DailyReflectionScreenState extends State<DailyReflectionScreen> {
+  final TextEditingController answerController = TextEditingController();
 
   final List<String> questions = [
-    'How are you feeling today? 🌸',
-    'What was the best part of your day? ☀️',
-    'What is something new you learned today? 🌱',
-    'What would you like to improve tomorrow? 💚',
-    'What is one thing you are grateful for today? 🌿',
+    'What is one thing you are grateful for today?',
+    'What made you smile today?',
+    'What is something you learned about yourself?',
+    'What is one challenge you handled today?',
+    'What is one thing you hope for tomorrow?',
   ];
 
-  final List<String> answers = [];
+  int currentQuestion = 0;
+  final List<String> answers = List.filled(5, '');
+  bool completed = false;
+  bool saving = false;
 
   @override
   void dispose() {
@@ -1255,179 +1253,455 @@ class _DailyReflectionScreenState
     super.dispose();
   }
 
-  void nextQuestion() {
-    answers.add(answerController.text.trim());
+  Future<void> saveReflection() async {
+    if (saving) return;
 
     setState(() {
-      currentQuestion++;
-      answerController.clear();
+      saving = true;
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+
+    List<Map<String, dynamic>> entries = [];
+
+    final savedData = prefs.getString('daily_reflection_entries');
+
+    if (savedData != null) {
+      try {
+        final decoded = jsonDecode(savedData) as List;
+        entries = decoded
+            .map((entry) => Map<String, dynamic>.from(entry))
+            .toList();
+      } catch (_) {
+        entries = [];
+      }
+    }
+
+    final now = DateTime.now();
+
+    entries.insert(0, {
+      'date': now.toIso8601String(),
+      'answers': List<String>.from(answers),
+    });
+
+    await prefs.setString(
+      'daily_reflection_entries',
+      jsonEncode(entries),
+    );
+
+    if (!mounted) return;
+
+    setState(() {
+      saving = false;
+      completed = true;
     });
   }
 
-  void previousQuestion() {
-    if (currentQuestion > 0) {
+  void nextQuestion() {
+    final answer = answerController.text.trim();
+
+    if (answer.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please write your reflection first.'),
+        ),
+      );
+      return;
+    }
+
+    answers[currentQuestion] = answer;
+
+    if (currentQuestion == questions.length - 1) {
+      saveReflection();
+    } else {
       setState(() {
-        currentQuestion--;
+        currentQuestion++;
         answerController.text = answers[currentQuestion];
-        answers.removeLast();
       });
     }
   }
 
-  void restartReflection() {
+  void previousQuestion() {
+    if (currentQuestion == 0) return;
+
+    answers[currentQuestion] = answerController.text;
+
+    setState(() {
+      currentQuestion--;
+      answerController.text = answers[currentQuestion];
+    });
+  }
+
+  void startAgain() {
     setState(() {
       currentQuestion = 0;
-      answers.clear();
+      completed = false;
+      for (int i = 0; i < answers.length; i++) {
+        answers[i] = '';
+      }
       answerController.clear();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool completed = currentQuestion >= questions.length;
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Daily Reflection 🌿'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          if (!completed) ...[
-            const Text(
-              'A little time for yourself.',
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            const Text(
-              'Take a moment to think about your day. '
-              'Write whatever comes naturally. '
-              'There are no perfect answers.',
-              style: TextStyle(
-                fontSize: 16,
-                height: 1.5,
-              ),
-            ),
-
-            const SizedBox(height: 25),
-
-            LinearProgressIndicator(
-              value: (currentQuestion + 1) / questions.length,
-              minHeight: 8,
-              borderRadius: BorderRadius.circular(10),
-            ),
-
-            const SizedBox(height: 15),
-
-            Text(
-              'Question ${currentQuestion + 1} of ${questions.length}',
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 25),
-
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(22),
-                child: Text(
-                  questions[currentQuestion],
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
+        title: const Text('Daily Reflection'),
+        actions: [
+          IconButton(
+            tooltip: 'My Reflection Journal',
+            icon: const Icon(Icons.menu_book),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      const DailyReflectionJournalScreen(),
                 ),
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            TextField(
-              controller: answerController,
-              maxLines: 5,
-              decoration: const InputDecoration(
-                hintText: 'Write your thoughts here...',
-                border: OutlineInputBorder(),
-              ),
-            ),
-
-            const SizedBox(height: 25),
-
-            Row(
-              children: [
-                if (currentQuestion > 0)
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: previousQuestion,
-                      child: const Text('Previous'),
-                    ),
-                  ),
-
-                if (currentQuestion > 0)
-                  const SizedBox(width: 12),
-
-                Expanded(
-                  child: FilledButton(
-                    onPressed: nextQuestion,
-                    child: Text(
-                      currentQuestion == questions.length - 1
-                          ? 'Complete'
-                          : 'Next',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ] else ...[
-            const Icon(
-              Icons.spa,
-              size: 75,
-              color: Colors.teal,
-            ),
-
-            const SizedBox(height: 20),
-
-            const Text(
-              'Reflection Complete! 💚',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 15),
-
-            const Text(
-              'Thank yourself for taking time to reflect. '
-              'Every day is an opportunity to learn and grow.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 17),
-            ),
-
-            const SizedBox(height: 25),
-
-            FilledButton(
-              onPressed: restartReflection,
-              child: const Text('Reflect Again'),
-            ),
-
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Back to Activities'),
-            ),
-          ],
+              );
+            },
+          ),
         ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: completed
+            ? Center(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.check_circle_outline,
+                        size: 75,
+                        color: Colors.green,
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'Reflection Saved!',
+                        style: TextStyle(
+                          fontSize: 25,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Thank you for taking a moment for yourself today.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 16),
+                      ),
+                      const SizedBox(height: 25),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.menu_book),
+                          label: const Text('Open My Reflection Journal'),
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const DailyReflectionJournalScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: startAgain,
+                        child: const Text('Start Another Reflection'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Take a moment for yourself 🌿',
+                    style: TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'There is no right or wrong answer. Just be honest with yourself.',
+                    style: TextStyle(fontSize: 15),
+                  ),
+                  const SizedBox(height: 25),
+                  LinearProgressIndicator(
+                    value: (currentQuestion + 1) / questions.length,
+                    minHeight: 7,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Question ${currentQuestion + 1} of ${questions.length}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    questions[currentQuestion],
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Expanded(
+                    child: TextField(
+                      controller: answerController,
+                      maxLines: null,
+                      expands: true,
+                      textAlignVertical: TextAlignVertical.top,
+                      decoration: InputDecoration(
+                        hintText: 'Write your thoughts here...',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        filled: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      if (currentQuestion > 0)
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: previousQuestion,
+                            child: const Text('Back'),
+                          ),
+                        ),
+                      if (currentQuestion > 0)
+                        const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: saving ? null : nextQuestion,
+                          child: saving
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Text(
+                                  currentQuestion == questions.length - 1
+                                      ? 'Complete'
+                                      : 'Next',
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
       ),
     );
   }
 }
+
+class DailyReflectionJournalScreen extends StatefulWidget {
+  const DailyReflectionJournalScreen({super.key});
+
+  @override
+  State<DailyReflectionJournalScreen> createState() =>
+      _DailyReflectionJournalScreenState();
+}
+
+class _DailyReflectionJournalScreenState
+    extends State<DailyReflectionJournalScreen> {
+  List<Map<String, dynamic>> entries = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    loadEntries();
+  }
+
+  Future<void> loadEntries() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedData = prefs.getString('daily_reflection_entries');
+
+    List<Map<String, dynamic>> loadedEntries = [];
+
+    if (savedData != null) {
+      try {
+        final decoded = jsonDecode(savedData) as List;
+        loadedEntries = decoded
+            .map((entry) => Map<String, dynamic>.from(entry))
+            .toList();
+      } catch (_) {
+        loadedEntries = [];
+      }
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      entries = loadedEntries;
+      loading = false;
+    });
+  }
+
+  Future<void> deleteEntry(int index) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete reflection?'),
+        content: const Text(
+          'This reflection will be permanently removed from your journal.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    setState(() {
+      entries.removeAt(index);
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'daily_reflection_entries',
+      jsonEncode(entries),
+    );
+  }
+
+  String formatDate(String dateString) {
+    final date = DateTime.parse(dateString).toLocal();
+
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+
+    return '$day/$month/${date.year}';
+  }
+
+  void openEntry(Map<String, dynamic> entry) {
+    final savedAnswers = List<String>.from(entry['answers']);
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(formatDate(entry['date'])),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (int i = 0; i < savedAnswers.length; i++) ...[
+                  Text(
+                    'Question ${i + 1}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(savedAnswers[i]),
+                  const SizedBox(height: 18),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('My Reflection Journal'),
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : entries.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(25),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.menu_book_outlined,
+                          size: 70,
+                        ),
+                        SizedBox(height: 18),
+                        Text(
+                          'Your journal is empty',
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(height: 10),
+                        Text(
+                          'Complete a Daily Reflection and your saved entries will appear here.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: entries.length,
+                  itemBuilder: (context, index) {
+                    final entry = entries[index];
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.edit_note),
+                        ),
+                        title: Text(
+                          formatDate(entry['date']),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        subtitle: const Text('Tap to read your reflection'),
+                        trailing: IconButton(
+                          tooltip: 'Delete reflection',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => deleteEntry(index),
+                        ),
+                        onTap: () => openEntry(entry),
+                      ),
+                    );
+                  },
+                ),
+    );
+  }
+}
+
 
 class HappyMemoriesScreen extends StatefulWidget {
   const HappyMemoriesScreen({super.key});
