@@ -4881,11 +4881,30 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
   ];
 
   List<bool> completed = [false, false, false];
+
+  Map<String, List<bool>> history = {};
+
   bool loading = true;
 
   String get todayKey {
     final now = DateTime.now();
     return '${now.year}-${now.month}-${now.day}';
+  }
+
+  DateTime parseDate(String key) {
+    final parts = key.split('-');
+
+    return DateTime(
+      int.parse(parts[0]),
+      int.parse(parts[1]),
+      int.parse(parts[2]),
+    );
+  }
+
+  String formatDate(String key) {
+    final date = parseDate(key);
+
+    return '${date.day}/${date.month}/${date.year}';
   }
 
   @override
@@ -4897,18 +4916,43 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
   Future<void> loadGoals() async {
     final prefs = await SharedPreferences.getInstance();
 
-    final savedDate = prefs.getString('daily_goals_date');
+    final savedHistory =
+        prefs.getString('daily_goals_history');
 
-    if (savedDate == todayKey) {
-      final saved = prefs.getStringList('daily_goals_completed');
+    if (savedHistory != null) {
+      try {
+        final decoded = jsonDecode(savedHistory)
+            as Map<String, dynamic>;
 
-      if (saved != null && saved.length == goals.length) {
-        completed = saved.map((value) => value == 'true').toList();
+        decoded.forEach((key, value) {
+          history[key] = List<bool>.from(value);
+        });
+      } catch (_) {
+        history = {};
       }
-    } else {
-      completed = List.filled(goals.length, false);
-      await saveGoals();
     }
+
+    // Recover progress from the previous version.
+    final oldDate = prefs.getString('daily_goals_date');
+    final oldCompleted =
+        prefs.getStringList('daily_goals_completed');
+
+    if (oldDate != null &&
+        oldCompleted != null &&
+        oldCompleted.length == goals.length &&
+        !history.containsKey(oldDate)) {
+      history[oldDate] =
+          oldCompleted.map((value) => value == 'true').toList();
+    }
+
+    // Create today's goals if they do not exist.
+    if (!history.containsKey(todayKey)) {
+      history[todayKey] = List.filled(goals.length, false);
+    }
+
+    completed = List<bool>.from(history[todayKey]!);
+
+    await saveHistory();
 
     if (!mounted) return;
 
@@ -4917,9 +4961,15 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
     });
   }
 
-  Future<void> saveGoals() async {
+  Future<void> saveHistory() async {
     final prefs = await SharedPreferences.getInstance();
 
+    await prefs.setString(
+      'daily_goals_history',
+      jsonEncode(history),
+    );
+
+    // Keep the previous storage keys updated too.
     await prefs.setString('daily_goals_date', todayKey);
 
     await prefs.setStringList(
@@ -4931,24 +4981,161 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
   Future<void> toggleGoal(int index, bool value) async {
     setState(() {
       completed[index] = value;
+      history[todayKey] = List<bool>.from(completed);
     });
 
-    await saveGoals();
+    await saveHistory();
+  }
+
+  int completedCountFor(List<String> dates) {
+    int total = 0;
+
+    for (final date in dates) {
+      final dayGoals = history[date] ?? [];
+
+      total += dayGoals.where((value) => value).length;
+    }
+
+    return total;
+  }
+
+  int getCompletedDays(List<String> dates) {
+    return dates.where((date) {
+      final dayGoals = history[date] ?? [];
+      return dayGoals.isNotEmpty &&
+          dayGoals.every((value) => value);
+    }).length;
+  }
+
+  List<String> getDatesBetween(
+    DateTime start,
+    DateTime end,
+  ) {
+    return history.keys.where((key) {
+      final date = parseDate(key);
+
+      return !date.isBefore(start) && date.isBefore(end);
+    }).toList();
+  }
+
+  void showPreviousDay(String date) {
+    final dayGoals = history[date] ?? [];
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: Text('Goals - ${formatDate(date)}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (int i = 0; i < goals.length; i++)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    dayGoals[i]
+                        ? Icons.check_circle
+                        : Icons.circle_outlined,
+                    color: dayGoals[i]
+                        ? Colors.green
+                        : null,
+                  ),
+                  title: Text(goals[i]),
+                  subtitle: Text(
+                    dayGoals[i] ? 'Completed' : 'Not completed',
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget buildStatCard(
+    String title,
+    String value,
+    IconData icon,
+  ) {
+    return Expanded(
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 28,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final completedCount = completed.where((value) => value).length;
-    final progress = completedCount / goals.length;
+    final now = DateTime.now();
+
+    final today = DateTime(now.year, now.month, now.day);
+    final weekStart = today.subtract(const Duration(days: 6));
+    final tomorrow = today.add(const Duration(days: 1));
+
+    final monthStart = DateTime(now.year, now.month, 1);
+    final nextMonth = DateTime(now.year, now.month + 1, 1);
+
+    final weeklyDates =
+        getDatesBetween(weekStart, tomorrow);
+
+    final monthlyDates =
+        getDatesBetween(monthStart, nextMonth);
+
+    final weeklyCompleted =
+        completedCountFor(weeklyDates);
+
+    final monthlyCompleted =
+        completedCountFor(monthlyDates);
+
+    final totalCompleted =
+        completedCountFor(history.keys.toList());
+
+    final sortedDates = history.keys.toList()
+      ..sort((a, b) => parseDate(b).compareTo(parseDate(a)));
+
+    final todayCount =
+        completed.where((value) => value).length;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Daily Goals'),
       ),
       body: loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: CircularProgressIndicator(),
+            )
           : ListView(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(18),
               children: [
                 const Text(
                   'Small Steps, Better Days 🌿',
@@ -4957,12 +5144,13 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 const Text(
-                  'Choose small things that help you care for yourself today. Every little step counts.',
-                  style: TextStyle(fontSize: 15),
+                  'Build gentle habits and celebrate your progress one day at a time.',
                 ),
-                const SizedBox(height: 25),
+
+                const SizedBox(height: 22),
+
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(18),
@@ -4978,18 +5166,17 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          '$completedCount of ${goals.length} goals completed',
-                          style: const TextStyle(fontSize: 16),
+                          '$todayCount of ${goals.length} goals completed',
                         ),
                         const SizedBox(height: 12),
                         LinearProgressIndicator(
-                          value: progress,
+                          value: todayCount / goals.length,
                           minHeight: 10,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          completedCount == goals.length
+                          todayCount == goals.length
                               ? 'Wonderful! You completed all your goals today! 🌟'
                               : 'Keep going at your own pace.',
                         ),
@@ -4997,18 +5184,22 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 25),
+
+                const SizedBox(height: 22),
+
                 const Text(
-                  'Your Goals',
+                  'Your Daily Goals',
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 12),
+
+                const SizedBox(height: 10),
+
                 ...List.generate(goals.length, (index) {
                   return Card(
-                    margin: const EdgeInsets.only(bottom: 12),
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: CheckboxListTile(
                       value: completed[index],
                       onChanged: (value) {
@@ -5026,11 +5217,111 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
                         Icons.spa_outlined,
                         color: Theme.of(context).colorScheme.primary,
                       ),
-                      controlAffinity: ListTileControlAffinity.trailing,
                     ),
                   );
                 }),
+
+                const SizedBox(height: 20),
+
+                const Text(
+                  'Weekly Progress',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                Row(
+                  children: [
+                    buildStatCard(
+                      'Goals completed',
+                      '$weeklyCompleted',
+                      Icons.check_circle_outline,
+                    ),
+                    buildStatCard(
+                      'Full days',
+                      '${getCompletedDays(weeklyDates)}',
+                      Icons.calendar_today,
+                    ),
+                  ],
+                ),
+
                 const SizedBox(height: 15),
+
+                const Text(
+                  'Monthly Progress',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                Row(
+                  children: [
+                    buildStatCard(
+                      'Goals completed',
+                      '$monthlyCompleted',
+                      Icons.flag_outlined,
+                    ),
+                    buildStatCard(
+                      'Full days',
+                      '${getCompletedDays(monthlyDates)}',
+                      Icons.emoji_events_outlined,
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 15),
+
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.insights),
+                    title: const Text('All-Time Achievements'),
+                    subtitle: Text(
+                      '$totalCompleted goals completed across ${history.length} recorded days',
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                const Text(
+                  'Daily Goals History',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                if (sortedDates.isEmpty)
+                  const Text('Your previous goals will appear here.')
+                else
+                  ...sortedDates.map((date) {
+                    final dayGoals = history[date]!;
+                    final count = dayGoals
+                        .where((value) => value)
+                        .length;
+
+                    return Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.calendar_month),
+                        title: Text(formatDate(date)),
+                        subtitle: Text(
+                          '$count of ${goals.length} goals completed',
+                        ),
+                        trailing: const Icon(
+                          Icons.arrow_forward_ios,
+                          size: 16,
+                        ),
+                        onTap: () => showPreviousDay(date),
+                      ),
+                    );
+                  }),
+
+                const SizedBox(height: 20),
+
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(18),
@@ -5047,35 +5338,17 @@ class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
                         ),
                         SizedBox(height: 8),
                         Text(
-                          'You do not have to complete everything to have a meaningful day. Be kind to yourself.',
+                          'Progress is not about being perfect. Every small step you take deserves recognition.',
                           textAlign: TextAlign.center,
                         ),
                       ],
                     ),
                   ),
                 ),
-             Card(
-  child: ListTile(
-    leading: const Icon(Icons.flag_outlined),
-    title: const Text('Daily Goals'),
-    subtitle: const Text('Track your small daily achievements'),
-    trailing: const Icon(Icons.arrow_forward_ios),
-    onTap: () {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const DailyGoalsScreen(),
-        ),
-      );
-    },
-  ),
-),
-
-
-
-
               ],
             ),
     );
   }
 }
+
+
