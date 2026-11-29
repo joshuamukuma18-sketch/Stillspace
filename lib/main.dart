@@ -4866,5 +4866,216 @@ class WellnessSafetyScreen extends StatelessWidget {
   }
 }
 
+class DailyGoalsScreen extends StatefulWidget {
+  const DailyGoalsScreen({super.key});
+
+  @override
+  State<DailyGoalsScreen> createState() => _DailyGoalsScreenState();
+}
+
+class _DailyGoalsScreenState extends State<DailyGoalsScreen> {
+  final List<String> goals = [
+    'Take a few minutes to relax',
+    'Write down one thing I am grateful for',
+    'Spend time doing something I enjoy',
+  ];
+
+  List<bool> completed = [false, false, false];
+  bool loading = true;
+
+  String get todayKey {
+    final now = DateTime.now();
+    return '${now.year}-${now.month}-${now.day}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    loadGoals();
+  }
+
+  Future<void> loadGoals() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final savedDate = prefs.getString('daily_goals_date');
+
+    if (savedDate == todayKey) {
+      final saved = prefs.getStringList('daily_goals_completed');
+
+      if (saved != null && saved.length == goals.length) {
+        completed = saved.map((value) => value == 'true').toList();
+      }
+    } else {
+      completed = List.filled(goals.length, false);
+      await saveGoals();
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      loading = false;
+    });
+  }
+
+  Future<void> saveGoals() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString('daily_goals_date', todayKey);
+
+    await prefs.setStringList(
+      'daily_goals_completed',
+      completed.map((value) => value.toString()).toList(),
+    );
+  }
+
+  Future<void> toggleGoal(int index, bool value) async {
+    setState(() {
+      completed[index] = value;
+    });
+
+    await saveGoals();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final completedCount = completed.where((value) => value).length;
+    final progress = completedCount / goals.length;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Daily Goals'),
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                const Text(
+                  'Small Steps, Better Days 🌿',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Choose small things that help you care for yourself today. Every little step counts.',
+                  style: TextStyle(fontSize: 15),
+                ),
+                const SizedBox(height: 25),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          "Today's Progress",
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          '$completedCount of ${goals.length} goals completed',
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                        const SizedBox(height: 12),
+                        LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 10,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          completedCount == goals.length
+                              ? 'Wonderful! You completed all your goals today! 🌟'
+                              : 'Keep going at your own pace.',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 25),
+                const Text(
+                  'Your Goals',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ...List.generate(goals.length, (index) {
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: CheckboxListTile(
+                      value: completed[index],
+                      onChanged: (value) {
+                        toggleGoal(index, value ?? false);
+                      },
+                      title: Text(
+                        goals[index],
+                        style: TextStyle(
+                          decoration: completed[index]
+                              ? TextDecoration.lineThrough
+                              : TextDecoration.none,
+                        ),
+                      ),
+                      secondary: Icon(
+                        Icons.spa_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      controlAffinity: ListTileControlAffinity.trailing,
+                    ),
+                  );
+                }),
+                const SizedBox(height: 15),
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Column(
+                      children: [
+                        Icon(Icons.favorite_outline, size: 35),
+                        SizedBox(height: 10),
+                        Text(
+                          'Remember',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          'You do not have to complete everything to have a meaningful day. Be kind to yourself.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+             Card(
+  child: ListTile(
+    leading: const Icon(Icons.flag_outlined),
+    title: const Text('Daily Goals'),
+    subtitle: const Text('Track your small daily achievements'),
+    trailing: const Icon(Icons.arrow_forward_ios),
+    onTap: () {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const DailyGoalsScreen(),
+        ),
+      );
+    },
+  ),
+),
 
 
+
+
+              ],
+            ),
+    );
+  }
+}
