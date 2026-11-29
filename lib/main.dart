@@ -4136,6 +4136,7 @@ class _MoodHistoryScreenState extends State<MoodHistoryScreen> {
   }
 }
 
+
 class MoodInsightsScreen extends StatefulWidget {
   const MoodInsightsScreen({super.key});
 
@@ -4144,270 +4145,454 @@ class MoodInsightsScreen extends StatefulWidget {
       _MoodInsightsScreenState();
 }
 
-class _MoodInsightsScreenState
-    extends State<MoodInsightsScreen> {
-  DateTime selectedMonth = DateTime.now();
+class _MoodInsightsScreenState extends State<MoodInsightsScreen> {
+  List<Map<String, dynamic>> moodEntries = [];
+  bool loading = true;
 
-  List<String> moodHistory = [];
+  final List<String> moods = [
+    'Calm',
+    'Happy',
+    'Okay',
+    'Anxious',
+    'Low',
+  ];
+
+  final Map<String, String> moodEmojis = {
+    'Calm': '😌',
+    'Happy': '😊',
+    'Okay': '🙂',
+    'Anxious': '😟',
+    'Low': '😔',
+  };
 
   @override
   void initState() {
     super.initState();
-    loadMoodHistory();
+    loadMoodInsights();
   }
 
-  Future<void> loadMoodHistory() async {
+  Future<void> loadMoodInsights() async {
     final prefs = await SharedPreferences.getInstance();
+    final savedHistory = prefs.getStringList('mood_history') ?? [];
 
-    final history =
-        prefs.getStringList('mood_history') ?? [];
+    List<Map<String, dynamic>> loaded = [];
+
+    for (final item in savedHistory) {
+      final parts = item.split('|');
+
+      if (parts.length >= 2) {
+        try {
+          final date = DateTime.parse(parts[0]);
+          final mood = parts[1];
+
+          if (moods.contains(mood)) {
+            loaded.add({
+              'date': date,
+              'mood': mood,
+            });
+          }
+        } catch (_) {
+          continue;
+        }
+      }
+    }
 
     if (!mounted) return;
 
     setState(() {
-      moodHistory = history;
+      moodEntries = loaded;
+      loading = false;
     });
   }
 
-  void changeMonth(int amount) {
-    setState(() {
-      selectedMonth = DateTime(
-        selectedMonth.year,
-        selectedMonth.month + amount,
-      );
-    });
+  Map<String, int> countMoods(List<Map<String, dynamic>> entries) {
+    final counts = {
+      for (final mood in moods) mood: 0,
+    };
+
+    for (final entry in entries) {
+      final mood = entry['mood'] as String;
+      counts[mood] = (counts[mood] ?? 0) + 1;
+    }
+
+    return counts;
   }
 
-  String monthName(int month) {
-    const months = [
-      'January', 'February', 'March', 'April',
-      'May', 'June', 'July', 'August',
-      'September', 'October', 'November',
-      'December'
-    ];
+  List<Map<String, dynamic>> entriesBetween(
+    DateTime start,
+    DateTime end,
+  ) {
+    return moodEntries.where((entry) {
+      final date = entry['date'] as DateTime;
 
-    return months[month - 1];
+      return !date.isBefore(start) && date.isBefore(end);
+    }).toList();
+  }
+
+  String getMostRecordedMood(Map<String, int> counts) {
+    if (moodEntries.isEmpty) return 'No entries yet';
+
+    String bestMood = moods.first;
+    int highest = 0;
+
+    for (final mood in moods) {
+      if ((counts[mood] ?? 0) > highest) {
+        highest = counts[mood] ?? 0;
+        bestMood = mood;
+      }
+    }
+
+    return '$bestMood ${moodEmojis[bestMood]}';
+  }
+
+  String getEncouragement(String mood) {
+    switch (mood) {
+      case 'Calm':
+        return 'You have recorded moments of calm. Keep making space for peaceful moments.';
+      case 'Happy':
+        return 'You have recorded happy moments. Take time to appreciate the little things.';
+      case 'Okay':
+        return 'Every day does not have to be extraordinary. Showing up for yourself matters.';
+      case 'Anxious':
+        return 'Remember to take things one step at a time. Give yourself room to pause and breathe.';
+      case 'Low':
+        return 'Be gentle with yourself. Small steps and reaching out for support can matter.';
+      default:
+        return 'Every check-in is an opportunity to understand yourself a little better.';
+    }
+  }
+
+  Widget buildStatCard(
+    String title,
+    String value,
+    IconData icon,
+  ) {
+    return Expanded(
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 28,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget buildMoodBars(Map<String, int> counts) {
+    final total = counts.values.fold<int>(
+      0,
+      (sum, value) => sum + value,
+    );
+
+    return Column(
+      children: moods.map((mood) {
+        final count = counts[mood] ?? 0;
+        final percentage = total == 0 ? 0.0 : count / total;
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '${moodEmojis[mood]} $mood',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text('$count check-ins'),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: LinearProgressIndicator(
+                  value: percentage,
+                  minHeight: 11,
+                  backgroundColor:
+                      Theme.of(context).colorScheme.surfaceContainerHighest,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final monthKey =
-        '${selectedMonth.year}-${selectedMonth.month.toString().padLeft(2, '0')}';
+    final now = DateTime.now();
 
-    final monthlyEntries = moodHistory.where((entry) {
-      return entry.startsWith('$monthKey-');
-    }).toList();
+    final today = DateTime(now.year, now.month, now.day);
+    final weekStart = today.subtract(const Duration(days: 6));
+    final tomorrow = today.add(const Duration(days: 1));
 
-    final moodCounts = <String, int>{
-      'Calm': 0,
-      'Happy': 0,
-      'Okay': 0,
-      'Anxious': 0,
-      'Low': 0,
-    };
+    final monthStart = DateTime(now.year, now.month, 1);
+    final nextMonth = DateTime(now.year, now.month + 1, 1);
 
-    for (final entry in monthlyEntries) {
-      final parts = entry.split('|');
+    final weeklyEntries = entriesBetween(weekStart, tomorrow);
+    final monthlyEntries = entriesBetween(monthStart, nextMonth);
 
-      if (parts.length == 2 &&
-          moodCounts.containsKey(parts[1])) {
-        moodCounts[parts[1]] =
-            moodCounts[parts[1]]! + 1;
-      }
-    }
+    final allCounts = countMoods(moodEntries);
+    final weeklyCounts = countMoods(weeklyEntries);
+    final monthlyCounts = countMoods(monthlyEntries);
 
-    String? mostCommonMood;
-    int highestCount = 0;
-
-    moodCounts.forEach((mood, count) {
-      if (count > highestCount) {
-        highestCount = count;
-        mostCommonMood = mood;
-      }
-    });
-
-    const emojis = {
-      'Calm': '😌',
-      'Happy': '😊',
-      'Okay': '🙂',
-      'Anxious': '😟',
-      'Low': '😔',
-    };
+    final mostMood = getMostRecordedMood(allCounts);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mood Insights'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Text(
-            'Your Mood Journey 🌿',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-
-          const SizedBox(height: 8),
-
-          const Text(
-            'Explore the moods you have recorded '
-            'this month.',
-            style: TextStyle(fontSize: 15),
-          ),
-
-          const SizedBox(height: 25),
-
-          Row(
-            mainAxisAlignment:
-                MainAxisAlignment.spaceBetween,
-            children: [
-              IconButton(
-                onPressed: () => changeMonth(-1),
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Text(
-                '${monthName(selectedMonth.month)} '
-                '${selectedMonth.year}',
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              IconButton(
-                onPressed: () => changeMonth(1),
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 15),
-
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.calendar_month),
-              title: const Text('Days recorded'),
-              subtitle: const Text(
-                'Days with a saved mood this month',
-              ),
-              trailing: Text(
-                '${monthlyEntries.length}',
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.star_outline),
-              title: const Text('Most recorded mood'),
-              subtitle: Text(
-                mostCommonMood == null
-                    ? 'No moods recorded yet'
-                    : mostCommonMood!,
-              ),
-              trailing: Text(
-                mostCommonMood == null
-                    ? '—'
-                    : emojis[mostCommonMood]!,
-                style: const TextStyle(fontSize: 28),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 25),
-
-          const Text(
-            'Mood Breakdown',
-            style: TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          if (monthlyEntries.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: Text(
-                  'No moods recorded this month yet. '
-                  'Choose a mood on your home screen '
-                  'to start building your history.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-
-          ...moodCounts.entries.map((entry) {
-            final count = entry.value;
-
-            final progress = monthlyEntries.isEmpty
-                ? 0.0
-                : count / monthlyEntries.length;
-
-            return Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          emojis[entry.key]!,
-                          style: const TextStyle(
-                            fontSize: 23,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            entry.key,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        Text('$count days'),
-                      ],
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 8,
-                      borderRadius:
-                          BorderRadius.circular(10),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-
-          const SizedBox(height: 20),
-
-          const Text(
-            'Every feeling deserves attention. '
-            'Your mood records are here to help '
-            'you reflect, not to judge you. 🌿',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh insights',
+            onPressed: () {
+              setState(() {
+                loading = true;
+              });
+              loadMoodInsights();
+            },
           ),
         ],
       ),
+      body: loading
+          ? const Center(
+              child: CircularProgressIndicator(),
+            )
+          : RefreshIndicator(
+              onRefresh: loadMoodInsights,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const Text(
+                    'Understand Your Feelings 🌿',
+                    style: TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Your mood check-ins can help you notice patterns and reflect on your wellbeing.',
+                    style: TextStyle(fontSize: 15),
+                  ),
+                  const SizedBox(height: 20),
+
+                  Row(
+                    children: [
+                      buildStatCard(
+                        'Total Check-ins',
+                        '${moodEntries.length}',
+                        Icons.favorite_outline,
+                      ),
+                      buildStatCard(
+                        'This Week',
+                        '${weeklyEntries.length}',
+                        Icons.calendar_view_week,
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Your Most Recorded Mood',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            mostMood,
+                            style: const TextStyle(
+                              fontSize: 27,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            moodEntries.isEmpty
+                                ? 'Start checking in to discover your mood patterns.'
+                                : getEncouragement(
+                                    mostMood.split(' ').first,
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  const Text(
+                    'Weekly Insights',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Your check-ins from the last seven days.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${weeklyEntries.length} mood check-ins',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 15),
+                          buildMoodBars(weeklyCounts),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  const Text(
+                    'Monthly Insights',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'Your mood activity for ${_monthName(now.month)} ${now.year}.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${monthlyEntries.length} mood check-ins',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 15),
+                          buildMoodBars(monthlyCounts),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  const Text(
+                    'All-Time Mood Breakdown',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: buildMoodBars(allCounts),
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.spa_outlined,
+                            size: 38,
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'A Gentle Reminder',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Your feelings are allowed to change. These insights are here to help you reflect, not judge yourself. Every check-in matters.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
+  }
+
+  String _monthName(int month) {
+    const names = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+
+    return names[month - 1];
   }
 }
 
