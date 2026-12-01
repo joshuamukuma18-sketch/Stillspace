@@ -48,6 +48,15 @@ jobs:
               name: stillspace-android-release
               path: build/app/outputs/flutter-apk/app-release.apk
               retention-days: 90
+      - name: Build Release AAB
+        run: flutter build appbundle --release
+
+      - name: Upload Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: stillspace-google-play-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 90
       - name: Build Web Release
         run: flutter build web --release --base-href /Stillspace/
 
