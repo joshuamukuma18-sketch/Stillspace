@@ -1,3 +1,4 @@
+
 name: Build StillSpace Android
 
 on:
@@ -5,10 +6,12 @@ on:
   push:
     branches:
       - main
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,13 +30,13 @@ jobs:
 
       - name: Generate Android project
         run: flutter create --platforms=android --org com.stillspace .
+
       - name: Generate Web project
         run: flutter create --platforms=web .
-  
+
       - name: Install dependencies
         run: flutter pub get
 
-      
       - name: Generate app icons
         run: dart run flutter_launcher_icons
 
@@ -42,12 +45,14 @@ jobs:
 
       - name: Build Release APK
         run: flutter build apk --release
+
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-              name: stillspace-android-release
-              path: build/app/outputs/flutter-apk/app-release.apk
-              retention-days: 90
+          name: stillspace-android-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 90
+
       - name: Build Release AAB
         run: flutter build appbundle --release
 
@@ -57,6 +62,7 @@ jobs:
           name: stillspace-google-play-aab
           path: build/app/outputs/bundle/release/app-release.aab
           retention-days: 90
+
       - name: Build Web Release
         run: flutter build web --release --base-href /Stillspace/
 
@@ -66,13 +72,15 @@ jobs:
           name: stillspace-web-release
           path: build/web
           retention-days: 90
+
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v3
         with:
+          name: stillspace-pages
           path: build/web
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
-
+        with:
+          artifact_name: stillspace-pages
