@@ -37,12 +37,6 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Generate app icons
-        run: dart run flutter_launcher_icons
-
-      - name: Generate splash screen
-        run: dart run flutter_native_splash:create
-
       - name: Build Release APK
         run: flutter build apk --release
 
